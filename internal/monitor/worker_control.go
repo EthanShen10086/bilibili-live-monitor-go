@@ -25,6 +25,7 @@ func (w *StatusWriter) Report(s *Status, now time.Time, force bool) error {
 		return nil
 	}
 	s.Updated = now.UnixMilli()
+	s.LastError = Redact(s.LastError)
 	if e = AtomicJSON(w.File, s); e != nil {
 		return e
 	}

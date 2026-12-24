@@ -1,17 +1,20 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"os"
-	"os/signal"
-	"syscall"
 
 	"github.com/EthanShen10086/bilibili-live-monitor-go/internal/monitor"
 )
 
 func main() {
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			fmt.Fprintln(os.Stderr, monitor.Redact(fmt.Sprint(recovered)))
+			os.Exit(1)
+		}
+	}()
+	ctx, cancel := monitor.NotifyShutdown()
 	defer cancel()
 	o, e := monitor.ParseOptions(os.Args[1:])
 	var closeLogs func()
@@ -22,7 +25,7 @@ func main() {
 		e = monitor.CLI(ctx, o)
 	}
 	if e != nil {
-		fmt.Fprintln(os.Stderr, e)
+		fmt.Fprintln(os.Stderr, monitor.RedactError(e))
 		if closeLogs != nil {
 			closeLogs()
 		}

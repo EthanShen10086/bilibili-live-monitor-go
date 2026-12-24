@@ -20,8 +20,8 @@ func CaptureManagedLogs(root string) (func(), error) {
 	restore := func() {
 		once.Do(func() {
 			for _, s := range streams {
-				unix.Dup2(s.saved, s.fd)
-				unix.Close(s.saved)
+				_ = unix.Dup2(s.saved, s.fd)
+				_ = unix.Close(s.saved)
 			}
 			for _, s := range streams {
 				<-s.done
@@ -43,21 +43,21 @@ func CaptureManagedLogs(root string) (func(), error) {
 		unix.CloseOnExec(saved)
 		r, w, e := os.Pipe()
 		if e != nil {
-			unix.Close(saved)
+			_ = unix.Close(saved)
 			restore()
 			return nil, e
 		}
 		if e = unix.Dup2(int(w.Fd()), fd); e != nil {
-			r.Close()
-			w.Close()
-			unix.Close(saved)
+			_ = r.Close()
+			_ = w.Close()
+			_ = unix.Close(saved)
 			restore()
 			return nil, e
 		}
-		w.Close()
+		_ = w.Close()
 		done := make(chan struct{})
 		streams = append(streams, stream{fd, saved, done})
-		go copyLogs(file, r, done)
+		Go("managed-log-copy", func() { copyLogs(file, r, done) })
 	}
 	return restore, nil
 }

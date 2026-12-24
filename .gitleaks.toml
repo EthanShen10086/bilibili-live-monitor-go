@@ -1,0 +1,21 @@
+title = "bilibili-live-monitor-go"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Documented placeholders, unit-test fixtures, and smoke-test fake credentials"
+paths = [
+  '''(^|/)\.env\.example$''',
+  '''(^|/)scripts/smoke\.py$''',
+  '''(^|/)internal/monitor/.*_test\.go$''',
+]
+regexes = [
+  '''FEISHU_WEBHOOK=$''',
+  '''FEISHU_WEBHOOK_SECRET=$''',
+  '''FEISHU_APP_SECRET=$''',
+  '''BILI_ACCESS_KEY_SECRET=$''',
+  '''https://open\.feishu\.cn/open-apis/bot/v2/hook/(smoke|test)''',
+  '''smoke-secret''',
+  '''unit-secret''',
+]

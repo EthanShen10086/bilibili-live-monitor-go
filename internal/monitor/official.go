@@ -128,7 +128,8 @@ func DecodeFrames(b []byte, depth int, consume func(uint32, []byte) error) error
 			return fmt.Errorf("invalid frame length")
 		}
 		body := b[header:length]
-		if version == 2 || version == 3 {
+		switch version {
+		case 2, 3:
 			var r io.Reader
 			var closer io.Closer
 			if version == 2 {
@@ -143,7 +144,7 @@ func DecodeFrames(b []byte, depth int, consume func(uint32, []byte) error) error
 			}
 			expanded, e := io.ReadAll(io.LimitReader(r, 4*1024*1024+1))
 			if closer != nil {
-				closer.Close()
+				_ = closer.Close()
 			}
 			if e != nil || len(expanded) > 4*1024*1024 {
 				return fmt.Errorf("expanded frame limit")
@@ -151,11 +152,11 @@ func DecodeFrames(b []byte, depth int, consume func(uint32, []byte) error) error
 			if e = DecodeFrames(expanded, depth+1, consume); e != nil {
 				return e
 			}
-		} else if version == 0 || version == 1 {
+		case 0, 1:
 			if e := consume(op, body); e != nil {
 				return e
 			}
-		} else {
+		default:
 			return fmt.Errorf("unknown frame version")
 		}
 		b = b[length:]
@@ -230,7 +231,7 @@ func (o *Official) Start(ctx context.Context) error {
 	dial := websocket.Dialer{HandshakeTimeout: 10 * time.Second}
 	ws, resp, e := dial.DialContext(ctx, u.String(), http.Header{})
 	if resp != nil && resp.Body != nil {
-		resp.Body.Close()
+		_ = resp.Body.Close()
 	}
 	if e != nil {
 		return &RemoteError{"Official", "socket_connect", true}
@@ -242,8 +243,8 @@ func (o *Official) Start(ctx context.Context) error {
 	if e = o.send(7, []byte(r.Socket.Auth)); e != nil {
 		return e
 	}
-	go o.read()
-	go o.heartbeat()
+	Go("official-read", o.read)
+	Go("official-heartbeat", o.heartbeat)
 	timer := time.NewTimer(12 * time.Second)
 	defer timer.Stop()
 	select {
@@ -263,7 +264,7 @@ func (o *Official) Start(ctx context.Context) error {
 func (o *Official) send(op uint32, b []byte) error {
 	o.write.Lock()
 	defer o.write.Unlock()
-	o.ws.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	_ = o.ws.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	if o.ws.WriteMessage(websocket.BinaryMessage, frame(op, b)) != nil {
 		return &RemoteError{"Official", "socket_write", true}
 	}
@@ -271,6 +272,15 @@ func (o *Official) send(op uint32, b []byte) error {
 }
 func (o *Official) read() {
 	defer close(o.done)
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			reportPanic("official-read", recovered)
+			o.setError(&RemoteError{"Official", "socket_panic", true})
+			if o.ws != nil {
+				_ = o.ws.Close()
+			}
+		}
+	}()
 	for {
 		_, b, e := o.ws.ReadMessage()
 		if e != nil {
@@ -317,12 +327,21 @@ func (o *Official) read() {
 		})
 		if e != nil {
 			o.setError(e)
-			o.ws.Close()
+			_ = o.ws.Close()
 			return
 		}
 	}
 }
 func (o *Official) heartbeat() {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			reportPanic("official-heartbeat", recovered)
+			o.setError(&RemoteError{"Official", "heartbeat_panic", true})
+			if o.ws != nil {
+				_ = o.ws.Close()
+			}
+		}
+	}()
 	t := time.NewTicker(20 * time.Second)
 	defer t.Stop()
 	for {
@@ -332,7 +351,7 @@ func (o *Official) heartbeat() {
 		case <-t.C:
 			if e := o.send(2, nil); e != nil {
 				o.setError(e)
-				o.ws.Close()
+				_ = o.ws.Close()
 				return
 			}
 		}
@@ -359,7 +378,7 @@ func (o *Official) Tick(ctx context.Context) error {
 }
 func (o *Official) Stop(ctx context.Context) error {
 	if o.ws != nil {
-		o.ws.Close()
+		_ = o.ws.Close()
 	}
 	if o.game != "" {
 		app, _ := strconv.ParseInt(os.Getenv(o.c.Detector.Official.AppID), 10, 64)

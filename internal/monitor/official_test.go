@@ -143,9 +143,12 @@ func TestOfficialReadAuthEventAndReject(t *testing.T) {
 			}
 			ws.ReadMessage()
 		}))
-		ws, _, e := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
+		ws, resp, e := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
 		if e != nil {
 			t.Fatal(e)
+		}
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
 		}
 		o := NewOfficial(testConfig(t), NewHTTP(), 1)
 		o.ws = ws
