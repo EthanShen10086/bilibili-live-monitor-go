@@ -42,7 +42,7 @@ func (h *HTTP) JSON(ctx context.Context, method, url string, body []byte, header
 	if e != nil {
 		return &RemoteError{"HTTP", "network_or_timeout", true}
 	}
-	defer r.Body.Close()
+	defer func() { _ = r.Body.Close() }()
 	if r.StatusCode < 200 || r.StatusCode >= 300 {
 		return &RemoteError{"HTTP", fmt.Sprint(r.StatusCode), r.StatusCode == 429 || r.StatusCode >= 500}
 	}

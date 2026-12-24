@@ -292,7 +292,7 @@ func Export(root string) (string, error) {
 	if e != nil {
 		return "", e
 	}
-	db.DB.Close()
+	_ = db.DB.Close()
 	b, e := os.ReadFile(filepath.Join(root, "var/state.sqlite"))
 	return base64.StdEncoding.EncodeToString(b), e
 }

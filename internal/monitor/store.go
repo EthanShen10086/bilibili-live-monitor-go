@@ -42,11 +42,11 @@ CREATE TABLE IF NOT EXISTS jobs(key TEXT PRIMARY KEY,payload TEXT NOT NULL,statu
     CREATE INDEX IF NOT EXISTS jobs_pending_next ON jobs(next) WHERE status='pending';
     CREATE INDEX IF NOT EXISTS jobs_pending_expires ON jobs(expires) WHERE status='pending';`)
 	if e != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, e
 	}
 	if e = os.Chmod(file, 0600); e != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, e
 	}
 	return &Store{db}, nil
@@ -56,7 +56,7 @@ func (s *Store) Observe(o Observation, catchup bool, ttl int) (bool, error) {
 	if e != nil {
 		return false, e
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var live int
 	var start, key sql.NullString
 	e = tx.QueryRow("SELECT live,start,key FROM observations WHERE room=?", o.RoomID).Scan(&live, &start, &key)
@@ -136,7 +136,7 @@ func (s *Store) Failed(j *Job, err error, now time.Time) error {
 	if Retryable(err) {
 		state = "pending"
 	}
-	_, e := s.DB.Exec("UPDATE jobs SET status=?,attempts=attempts+1,next=?,last_error=? WHERE key=?", state, now.Add(Backoff(j.Attempts+1, 5)).UnixMilli(), err.Error(), j.Key)
+	_, e := s.DB.Exec("UPDATE jobs SET status=?,attempts=attempts+1,next=?,last_error=? WHERE key=?", state, now.Add(Backoff(j.Attempts+1, 5)).UnixMilli(), RedactError(err), j.Key)
 	return e
 }
 func (s *Store) Retry(now time.Time) (int64, error) {
@@ -151,7 +151,7 @@ func (s *Store) Counts() (map[string]int, error) {
 	if e != nil {
 		return nil, e
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	m := map[string]int{}
 	for rows.Next() {
 		var k string
@@ -221,7 +221,7 @@ func (s *Store) CleanupHistory(days int, now time.Time) (int64, error) {
 	if e != nil {
 		return 0, e
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var last int64
 	e = tx.QueryRow("SELECT last_cleanup FROM maintenance WHERE id=1").Scan(&last)
 	if e != nil && e != sql.ErrNoRows {

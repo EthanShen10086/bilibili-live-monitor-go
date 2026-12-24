@@ -55,7 +55,7 @@ func Print(v any) error {
 	if e != nil {
 		return e
 	}
-	fmt.Println(string(b))
+	fmt.Println(Redact(string(b)))
 	return nil
 }
 func PrepareRun(ctx context.Context, o Options) (Config, error) {
@@ -176,8 +176,11 @@ func CLI(ctx context.Context, o Options) error {
 				result["cloud_status"] = map[string]string{"error": "cloud status unavailable"}
 			} else {
 				var remote any
-				json.Unmarshal([]byte(out), &remote)
-				result["cloud_status"] = remote
+				if e = json.Unmarshal([]byte(out), &remote); e != nil {
+					result["cloud_status"] = map[string]string{"error": "cloud status unavailable"}
+				} else {
+					result["cloud_status"] = remote
+				}
 			}
 		}
 		return Print(result)
@@ -194,7 +197,7 @@ func CLI(ctx context.Context, o Options) error {
 		if e != nil {
 			return e
 		}
-		defer db.DB.Close()
+		defer func() { _ = db.DB.Close() }()
 		n, e := db.Retry(time.Now())
 		if e != nil {
 			return e

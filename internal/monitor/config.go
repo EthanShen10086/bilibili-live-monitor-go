@@ -78,6 +78,7 @@ func Load(root string) (Config, error) {
 	if e = LoadEnv(root); e != nil {
 		return c, e
 	}
+	c.rememberSecrets()
 	return c, c.Validate()
 }
 func LoadEnv(root string) error {
@@ -108,9 +109,12 @@ func LoadEnv(root string) error {
 		k = strings.TrimSpace(strings.TrimPrefix(k, "export "))
 		v = strings.Trim(strings.TrimSpace(v), "\"'")
 		if _, ok = os.LookupEnv(k); !ok {
-			os.Setenv(k, v)
+			if e = os.Setenv(k, v); e != nil {
+				return e
+			}
 		}
 	}
+	RememberSecrets()
 	return nil
 }
 func minutes(s string) (int, error) {

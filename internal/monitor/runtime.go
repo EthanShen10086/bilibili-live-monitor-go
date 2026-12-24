@@ -30,7 +30,7 @@ func Atomic(file string, b []byte) error {
 		return e
 	}
 	if e := os.Rename(tmp, file); e != nil {
-		os.Remove(tmp)
+		_ = os.Remove(tmp)
 		return e
 	}
 	return nil
@@ -38,7 +38,7 @@ func Atomic(file string, b []byte) error {
 func Event(root, name string, data any) {
 	file := filepath.Join(root, "var/events.log")
 	b, _ := json.Marshal(map[string]any{"time": time.Now().UTC().Format(time.RFC3339Nano), "event": name, "details": data})
-	AppendBoundedLog(file, append(b, '\n'))
+	_ = AppendBoundedLog(file, append(RedactBytes(b), '\n'))
 }
 
 // Same directory-lock path/heartbeat timing as Node proper-lockfile.
@@ -52,7 +52,7 @@ func Lock(root, name string) (func(), error) {
 	if e != nil {
 		return nil, e
 	}
-	f.Close()
+	_ = f.Close()
 	p := guard + ".lock"
 	if e = os.Mkdir(p, 0700); e != nil {
 		stat, se := os.Stat(p)
@@ -72,8 +72,14 @@ func Lock(root, name string) (func(), error) {
 	}
 	stop := make(chan struct{})
 	done := make(chan struct{})
-	go func() {
+	Go("lock-heartbeat", func() {
 		defer close(done)
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				reportPanic("lock-heartbeat", recovered)
+				os.Exit(1)
+			}
+		}()
 		tick := time.NewTicker(2 * time.Second)
 		defer tick.Stop()
 		for {
@@ -90,12 +96,12 @@ func Lock(root, name string) (func(), error) {
 				}
 			}
 		}
-	}()
+	})
 	return func() {
 		close(stop)
 		<-done
 		if f, e := os.Stat(p); e == nil && os.SameFile(original, f) {
-			os.Remove(p)
+			_ = os.Remove(p)
 		}
 	}, nil
 }
@@ -132,7 +138,7 @@ func BootID() (string, error) {
 func ReadApproval(root string) Approval {
 	var a Approval
 	b, _ := os.ReadFile(filepath.Join(root, "var/boot-approval.json"))
-	json.Unmarshal(b, &a)
+	_ = json.Unmarshal(b, &a)
 	return a
 }
 func Confirm(root string) error {
@@ -163,7 +169,7 @@ func awaitApproval(ctx context.Context, root string, c Config, boot string) erro
 		if writer.Writes > 0 && ctx.Err() != nil {
 			status.Running = false
 			status.State = "stopped"
-			writer.Report(&status, time.Now(), true)
+			_ = writer.Report(&status, time.Now(), true)
 		}
 	}()
 	a := ReadApproval(root)
@@ -180,10 +186,16 @@ func awaitApproval(ctx context.Context, root string, c Config, boot string) erro
 			err error
 		}
 		results := make(chan result, 1)
-		go func() {
+		Go("boot-approval-dialog", func() {
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					reportPanic("boot-approval-dialog", recovered)
+					results <- result{"", fmt.Errorf("approval dialog panic")}
+				}
+			}()
 			out, err := Command(dialog, "/usr/bin/osascript", "-e", `return button returned of (display dialog "是否启用本次电脑启动期间的 B 站开播订阅？确认后登录自启动、崩溃自恢复；下次电脑重启重新确认。" with title "B 站开播订阅" buttons {"暂不启用", "启用"} default button "暂不启用")`)
 			results <- result{out, err}
-		}()
+		})
 		tick := time.NewTicker(WorkerHeartbeat)
 		var out string
 	prompting:

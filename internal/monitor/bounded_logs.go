@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"bytes"
 	"io"
 	"os"
 	"path/filepath"
@@ -27,7 +28,7 @@ func trimLog(file string) error {
 	}
 	tail := make([]byte, LogLimit)
 	_, e = f.ReadAt(tail, stat.Size()-LogLimit)
-	f.Close()
+	_ = f.Close()
 	if e != nil {
 		return e
 	}
@@ -56,7 +57,7 @@ func AppendBoundedLog(file string, p []byte) error {
 	if e != nil {
 		return e
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	_, e = f.Write(p)
 	return e
 }
@@ -64,19 +65,52 @@ func AppendBoundedLog(file string, p []byte) error {
 type logWriter struct {
 	file string
 	mu   sync.Mutex
+	buf  []byte
 }
 
 func (w *logWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	e := AppendBoundedLog(w.file, p)
-	if e != nil {
+	w.buf = append(w.buf, p...)
+	if e := w.flushLocked(false); e != nil {
 		return 0, e
 	}
 	return len(p), nil
 }
+func (w *logWriter) Flush() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.flushLocked(true)
+}
+func (w *logWriter) flushLocked(final bool) error {
+	for {
+		i := bytes.IndexByte(w.buf, '\n')
+		if i < 0 {
+			break
+		}
+		line := RedactBytes(w.buf[:i+1])
+		if e := AppendBoundedLog(w.file, line); e != nil {
+			return e
+		}
+		w.buf = w.buf[i+1:]
+	}
+	if len(w.buf) > logChunkLimit || (final && len(w.buf) > 0) {
+		chunk := w.buf
+		if len(chunk) > logChunkLimit {
+			chunk = chunk[len(chunk)-logChunkLimit:]
+		}
+		if e := AppendBoundedLog(w.file, RedactBytes(chunk)); e != nil {
+			return e
+		}
+		w.buf = w.buf[:0]
+	}
+	return nil
+}
 func copyLogs(file string, r *os.File, done chan<- struct{}) {
-	defer r.Close()
 	defer close(done)
-	io.CopyBuffer(&logWriter{file: file}, r, make([]byte, 32*1024))
+	defer Recover("managed-log-copy")
+	defer func() { _ = r.Close() }()
+	w := &logWriter{file: file}
+	_, _ = io.CopyBuffer(w, r, make([]byte, 32*1024))
+	_ = w.Flush()
 }

@@ -59,7 +59,7 @@ func Run(ctx context.Context, root string, c Config, h *HTTP) error {
 	if e != nil {
 		return e
 	}
-	defer db.DB.Close()
+	defer func() { _ = db.DB.Close() }()
 	host, _ := os.Hostname()
 	s := Status{PID: os.Getpid(), Host: host, Instance: ID(), Running: true, Started: time.Now().UnixMilli(), Mode: c.Detector.Mode, PollingInterval: c.PollingSeconds(), Notification: c.Notification.Mode, State: "starting"}
 
@@ -88,7 +88,7 @@ func Run(ctx context.Context, root string, c Config, h *HTTP) error {
 		s.QueueRefreshes = queue.Refreshes
 		return writer.Report(&s, time.Now(), false)
 	}
-	defer func() { s.Running = false; s.State = "stopped"; writer.Report(&s, time.Now(), true) }()
+	defer func() { s.Running = false; s.State = "stopped"; _ = writer.Report(&s, time.Now(), true) }()
 	notify := Feishu{Config: c, HTTP: h}
 	var next time.Time
 	var currentRoomID int64
@@ -127,7 +127,7 @@ func Run(ctx context.Context, root string, c Config, h *HTTP) error {
 		official = nil
 		return nil
 	}
-	defer cleanup()
+	defer func() { _ = cleanup() }()
 	for ctx.Err() == nil {
 		now := time.Now()
 		window := c.InWindow(now)
@@ -139,7 +139,7 @@ func Run(ctx context.Context, root string, c Config, h *HTTP) error {
 				if e = report(); e != nil {
 					return e
 				}
-				Pause(ctx, WorkerHeartbeat)
+				_ = Pause(ctx, WorkerHeartbeat)
 				continue
 			}
 			s.State = "outside_window"
@@ -229,7 +229,7 @@ func Run(ctx context.Context, root string, c Config, h *HTTP) error {
 							if e = report(); e != nil {
 								return e
 							}
-							Pause(ctx, WorkerHeartbeat)
+							_ = Pause(ctx, WorkerHeartbeat)
 							continue
 						}
 						failures++
